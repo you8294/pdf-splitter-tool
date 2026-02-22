@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>간단한 PDF 분리기</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class', // 클래스 기반 다크모드 활성화
+        }
+    </script>
+
+    <!-- pdf-lib (PDF 편집용) -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    
+    <!-- pdf.js (PDF 미리보기 렌더링용) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-gray-50 dark:bg-gray-900 min-h-screen flex items-center justify-center p-4 font-sans text-gray-800 dark:text-gray-200 transition-colors duration-200">
+
+    <!-- 테마 토글 버튼 -->
+    <button id="theme-toggle" class="absolute top-4 right-4 p-2 rounded-full bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-600 transition">
+        <i id="theme-icon" data-lucide="moon" class="w-5 h-5"></i>
+    </button>
+
+    <div class="bg-white dark:bg-gray-800 p-8 rounded-2xl shadow-lg max-w-2xl w-full transition-colors duration-200">
+        <div class="text-center mb-8">
+            <div class="flex justify-center mb-3">
+                <div class="p-3 bg-blue-100 dark:bg-blue-900 rounded-full text-blue-600 dark:text-blue-300">
+                    <i data-lucide="file-sliders" class="w-8 h-8"></i>
+                </div>
+            </div>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white mb-2">간단한 PDF 분리기</h1>
+            <p class="text-sm text-gray-500 dark:text-gray-400">서버 업로드 없이 브라우저에서 안전하게 처리됩니다.</p>
+        </div>
+
+        <!-- 파일 선택 영역 -->
+        <div class="mb-6">
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
+                <i data-lucide="file-up" class="w-4 h-4"></i> 1. PDF 파일 선택
+            </label>
+            <input type="file" id="pdf-file" accept="application/pdf" 
+                class="block w-full text-sm text-gray-500 dark:text-gray-400
+                file:mr-4 file:py-2.5 file:px-4
+                file:rounded-md file:border-0
+                file:text-sm file:font-semibold
+                file:bg-blue-50 file:text-blue-700 dark:file:bg-blue-900/50 dark:file:text-blue-300
+                hover:file:bg-blue-100 dark:hover:file:bg-blue-800/50 cursor-pointer border border-gray-300 dark:border-gray-600 rounded-md p-1 bg-gray-50 dark:bg-gray-700 transition-colors" />
+            <p id="file-info" class="text-sm text-gray-500 dark:text-gray-400 mt-2 hidden flex items-center gap-1.5">
+                <i data-lucide="check-circle-2" class="w-4 h-4 text-green-500"></i>
+                총 <span id="total-pages" class="font-bold text-gray-900 dark:text-white">0</span> 페이지 로드됨
+            </p>
+        </div>
+
+        <!-- 페이지 범위 설정 영역 -->
+        <div class="mb-6">
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
+                <i data-lucide="settings-2" class="w-4 h-4"></i> 2. 추출할 페이지 범위
+            </label>
+            <div class="flex items-center space-x-3">
+                <input type="number" id="start-page" min="1" placeholder="시작" 
+                    class="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-gray-700 dark:text-white transition-colors">
+                <span class="text-gray-500 dark:text-gray-400 font-medium">~</span>
+                <input type="number" id="end-page" min="1" placeholder="종료" 
+                    class="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-gray-700 dark:text-white transition-colors">
+            </div>
+        </div>
+
+        <!-- 미리보기 영역 -->
+        <div class="mb-8">
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
+                <i data-lucide="eye" class="w-4 h-4"></i> 3. 선택 구간 미리보기
+            </label>
+            <div id="preview-container" class="w-full h-48 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-800/50 flex flex-col items-center justify-center overflow-x-auto overflow-y-hidden whitespace-nowrap p-4 gap-4 transition-colors">
+                <i data-lucide="image" class="w-8 h-8 text-gray-300 dark:text-gray-600 mb-2"></i>
+                <p class="text-sm text-gray-400 dark:text-gray-500 text-center">PDF를 선택하면 미리보기가 표시됩니다.<br><span class="text-xs">(성능을 위해 최대 10장까지만 미리 렌더링됩니다)</span></p>
+            </div>
+        </div>
+
+        <!-- 실행 버튼 -->
+        <button id="split-btn" 
+            class="w-full bg-blue-600 text-white font-bold py-3.5 px-4 rounded-lg hover:bg-blue-700 transition duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex justify-center items-center gap-2 shadow-sm">
+            <i data-lucide="scissors" class="w-5 h-5"></i>
+            <span>분리 및 다운로드</span>
+        </button>
+
+        <!-- 상태 메시지 -->
+        <div id="status-message" class="mt-4 text-center text-sm hidden font-medium flex items-center justify-center gap-2"></div>
+    </div>
+
+    <script>
+        // 초기 아이콘 렌더링
+        lucide.createIcons();
+
+        // 테마 설정 (다크/라이트)
+        const html = document.documentElement;
+        const themeToggleBtn = document.getElementById('theme-toggle');
+        const themeIcon = document.getElementById('theme-icon');
+
+        if (localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+            html.classList.add('dark');
+            themeIcon.setAttribute('data-lucide', 'sun');
+        } else {
+            html.classList.remove('dark');
+            themeIcon.setAttribute('data-lucide', 'moon');
+        }
+        lucide.createIcons();
+
+        themeToggleBtn.addEventListener('click', () => {
+            html.classList.toggle('dark');
+            if (html.classList.contains('dark')) {
+                localStorage.theme = 'dark';
+                themeIcon.setAttribute('data-lucide', 'sun');
+            } else {
+                localStorage.theme = 'light';
+                themeIcon.setAttribute('data-lucide', 'moon');
+            }
+            lucide.createIcons();
+        });
+
+        // 전역 변수
+        let loadedPdfDoc = null; // pdf-lib 용 (편집)
+        let pdfjsDoc = null;     // pdf.js 용 (미리보기)
+        let originalFileName = "";
+        let maxPages = 0;
+        let previewTimeout = null;
+
+        // DOM 요소
+        const fileInput = document.getElementById('pdf-file');
+        const startPageInput = document.getElementById('start-page');
+        const endPageInput = document.getElementById('end-page');
+        const splitBtn = document.getElementById('split-btn');
+        const statusMessage = document.getElementById('status-message');
+        const fileInfo = document.getElementById('file-info');
+        const totalPagesSpan = document.getElementById('total-pages');
+        const previewContainer = document.getElementById('preview-container');
+
+        // 메시지 표시 함수
+        function showMessage(text, isError = false) {
+            const iconName = isError ? 'alert-circle' : 'check-circle-2';
+            const colorClass = isError ? 'text-red-500' : 'text-green-600 dark:text-green-400';
+            
+            statusMessage.innerHTML = `<i data-lucide="${iconName}" class="w-4 h-4"></i><span>${text}</span>`;
+            statusMessage.className = `mt-4 text-center text-sm font-medium ${colorClass} flex items-center justify-center gap-2`;
+            lucide.createIcons();
+        }
+
+        // 버튼 상태 변경 함수
+        function setButtonState(isLoading, text, iconName = 'scissors') {
+            splitBtn.disabled = isLoading;
+            if (isLoading) {
+                splitBtn.innerHTML = `<i data-lucide="loader-2" class="w-5 h-5 animate-spin"></i><span>${text}</span>`;
+            } else {
+                splitBtn.innerHTML = `<i data-lucide="${iconName}" class="w-5 h-5"></i><span>${text}</span>`;
+            }
+            lucide.createIcons();
+        }
+
+        // 미리보기 렌더링 함수
+        async function renderPreview() {
+            if (!pdfjsDoc) return;
+
+            let start = parseInt(startPageInput.value) || 1;
+            let end = parseInt(endPageInput.value) || maxPages;
+
+            if (start < 1) start = 1;
+            if (end > maxPages) end = maxPages;
+            if (start > end) return;
+
+            // 컨테이너 초기화 (가로 스크롤 레이아웃으로 변경)
+            previewContainer.innerHTML = '';
+            previewContainer.className = "w-full h-56 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-800/50 flex overflow-x-auto overflow-y-hidden items-center p-4 gap-4 transition-colors custom-scrollbar";
+
+            const maxPreviews = 10; // 브라우저 부하 방지를 위해 최대 10장까지만 렌더링
+            const previewCount = Math.min(end - start + 1, maxPreviews);
+
+            for (let i = 0; i < previewCount; i++) {
+                const pageNum = start + i;
+                
+                // 래퍼 생성
+                const wrapper = document.createElement('div');
+                wrapper.className = "flex-shrink-0 flex flex-col items-center gap-2 h-full justify-center";
+                
+                // 캔버스 생성
+                const canvas = document.createElement('canvas');
+                canvas.className = "h-40 w-auto border border-gray-300 dark:border-gray-600 shadow-sm rounded bg-white";
+                
+                // 라벨 생성
+                const label = document.createElement('span');
+                label.className = "text-xs font-medium text-gray-600 dark:text-gray-400 bg-white dark:bg-gray-700 px-2 py-0.5 rounded-full border border-gray-200 dark:border-gray-600 shadow-sm";
+                label.textContent = `${pageNum}쪽`;
+
+                wrapper.appendChild(canvas);
+                wrapper.appendChild(label);
+                previewContainer.appendChild(wrapper);
+
+                // 비동기 렌더링 수행
+                try {
+                    const page = await pdfjsDoc.getPage(pageNum);
+                    // 높이를 160px(h-40) 근처로 맞추기 위한 스케일 계산
+                    const unscaledViewport = page.getViewport({ scale: 1.0 });
+                    const scale = 160 / unscaledViewport.height;
+                    const viewport = page.getViewport({ scale: scale * 1.5 }); // 해상도를 위해 1.5배 렌더링
+
+                    canvas.height = viewport.height;
+                    canvas.width = viewport.width;
+
+                    const renderContext = {
+                        canvasContext: canvas.getContext('2d'),
+                        viewport: viewport
+                    };
+                    await page.render(renderContext).promise;
+                } catch (err) {
+                    console.error("페이지 렌더링 실패:", err);
+                }
+            }
+
+            // 생략된 페이지가 있다면 표시
+            if (end - start + 1 > maxPreviews) {
+                const moreWrapper = document.createElement('div');
+                moreWrapper.className = "flex-shrink-0 flex flex-col items-center justify-center w-24 h-40 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg bg-gray-50/50 dark:bg-gray-800/50";
+                moreWrapper.innerHTML = `
+                    <i data-lucide="more-horizontal" class="w-6 h-6 text-gray-400 mb-1"></i>
+                    <span class="text-xs text-gray-500 dark:text-gray-400 font-medium">+ ${end - start + 1 - maxPreviews}장 더</span>
+                `;
+                previewContainer.appendChild(moreWrapper);
+                lucide.createIcons();
+            }
+        }
+
+        // 입력 시 디바운싱 처리된 미리보기 업데이트
+        function onRangeChange() {
+            clearTimeout(previewTimeout);
+            previewTimeout = setTimeout(renderPreview, 400); // 0.4초 후 렌더링 (타이핑 중 렌더링 방지)
+        }
+
+        startPageInput.addEventListener('input', onRangeChange);
+        endPageInput.addEventListener('input', onRangeChange);
+
+        // 파일 선택 시 PDF 정보 로드
+        fileInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            statusMessage.classList.add('hidden');
+            originalFileName = file.name.replace('.pdf', '');
+            setButtonState(true, 'PDF 분석 중...');
+            
+            previewContainer.innerHTML = '<div class="w-full flex justify-center"><i data-lucide="loader-2" class="w-8 h-8 animate-spin text-blue-500"></i></div>';
+            lucide.createIcons();
+
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                
+                // PDF-lib 로드 (편집용)
+                loadedPdfDoc = await PDFLib.PDFDocument.load(arrayBuffer);
+                maxPages = loadedPdfDoc.getPageCount();
+                
+                // PDF.js 로드 (미리보기용) - ArrayBuffer 복사본 전달
+                const typedarray = new Uint8Array(arrayBuffer);
+                pdfjsDoc = await pdfjsLib.getDocument({ data: typedarray }).promise;
+                
+                totalPagesSpan.textContent = maxPages;
+                fileInfo.classList.remove('hidden');
+                
+                // 기본값 설정
+                startPageInput.value = 1;
+                endPageInput.value = maxPages;
+                startPageInput.max = maxPages;
+                endPageInput.max = maxPages;
+
+                setButtonState(false, '분리 및 다운로드');
+                
+                // 초기 미리보기 렌더링
+                renderPreview();
+
+            } catch (error) {
+                console.error(error);
+                showMessage('PDF 파일을 읽는 중 오류가 발생했습니다. 암호가 걸려있을 수 있습니다.', true);
+                setButtonState(false, '분리 및 다운로드');
+                previewContainer.innerHTML = '<p class="text-sm text-red-400">미리보기를 불러올 수 없습니다.</p>';
+            }
+        });
+
+        // 분리 버튼 클릭 시 처리
+        splitBtn.addEventListener('click', async () => {
+            if (!loadedPdfDoc) {
+                showMessage('먼저 PDF 파일을 선택해주세요.', true);
+                return;
+            }
+
+            const startPage = parseInt(startPageInput.value);
+            const endPage = parseInt(endPageInput.value);
+
+            if (isNaN(startPage) || isNaN(endPage) || startPage < 1 || endPage > maxPages || startPage > endPage) {
+                showMessage(`유효하지 않은 페이지 범위입니다. (1 ~ ${maxPages} 사이 입력)`, true);
+                return;
+            }
+
+            try {
+                setButtonState(true, '처리 중...');
+                statusMessage.classList.add('hidden');
+
+                const newPdfDoc = await PDFLib.PDFDocument.create();
+                
+                const pageIndicesToCopy = [];
+                for (let i = startPage - 1; i < endPage; i++) {
+                    pageIndicesToCopy.push(i);
+                }
+
+                const copiedPages = await newPdfDoc.copyPages(loadedPdfDoc, pageIndicesToCopy);
+                
+                copiedPages.forEach((page) => {
+                    newPdfDoc.addPage(page);
+                });
+
+                const pdfBytes = await newPdfDoc.save();
+
+                const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${originalFileName}_${startPage}-${endPage}쪽.pdf`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                showMessage('성공적으로 분리되어 다운로드가 시작되었습니다!');
+            } catch (error) {
+                console.error(error);
+                showMessage('PDF 분리 중 오류가 발생했습니다.', true);
+            } finally {
+                setButtonState(false, '분리 및 다운로드');
+            }
+        });
+    </script>
+    
+    <!-- 스크롤바 디자인을 위한 CSS 추가 -->
+    <style>
+        .custom-scrollbar::-webkit-scrollbar {
+            height: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: #cbd5e1;
+            border-radius: 20px;
+        }
+        .dark .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: #475569;
+        }
+    </style>
+</body>
+</html>
